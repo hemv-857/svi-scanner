@@ -25,6 +25,30 @@ __all__ = [
 _BASE = "https://www.deribit.com/api/v2/public"
 
 
+def _is_rate_limited(payload) -> bool:
+    """True when Deribit told us we are throttled (JSON-RPC error code 10028)."""
+    err = payload.get("error") if isinstance(payload, dict) else None
+    return isinstance(err, dict) and err.get("code") == 10028
+
+
+def _get_result(client, url: str, params: dict, max_attempts: int = 8):
+    """GET a JSON-RPC endpoint, retrying while Deribit rate-limits us.
+
+    Returns the `result` payload, or None when the payload is an error
+    (bad params, unknown instrument) or every attempt was rate-limited.
+    """
+    delay = 0.5
+    for attempt in range(max_attempts):
+        payload = client.get(url, params=params).json()
+        if isinstance(payload, dict) and "result" in payload:
+            return payload["result"]
+        if not _is_rate_limited(payload) or attempt == max_attempts - 1:
+            return None
+        time.sleep(delay)
+        delay = min(delay * 2, 4.0)
+    return None
+
+
 def fetch_chain(currency: str = "BTC", n_expiries: int = 3) -> list[dict]:
     """Live option quotes for the nearest `n_expiries` maturities.
 
@@ -33,7 +57,10 @@ def fetch_chain(currency: str = "BTC", n_expiries: int = 3) -> list[dict]:
     """
     now_ms = time.time() * 1000
     with httpx.Client(timeout=30) as c:
-        instruments = c.get(f"{_BASE}/get_instruments", params={"currency": currency, "kind": "option"}).json()["result"]
+        instruments = _get_result(c, f"{_BASE}/get_instruments",
+                                  params={"currency": currency, "kind": "option"})
+        if instruments is None:
+            raise RuntimeError(f"could not fetch option instruments for {currency}")
         live = [i for i in instruments if i["expiration_timestamp"] >= now_ms + 6 * 3600e3]
         live.sort(key=lambda i: i["expiration_timestamp"])
         # take all strikes of each of the first n_expiries distinct dates
@@ -47,7 +74,10 @@ def fetch_chain(currency: str = "BTC", n_expiries: int = 3) -> list[dict]:
                 selected.append(ins)
         out: dict[tuple, dict] = {}
         for ins in selected:
-            ticker = c.get(f"{_BASE}/ticker", params={"instrument_name": ins["instrument_name"]}).json()["result"]
+            ticker = _get_result(c, f"{_BASE}/ticker",
+                                 params={"instrument_name": ins["instrument_name"]})
+            if not isinstance(ticker, dict):
+                continue  # rate-limited or unknown instrument: skip, don't crash
             bid_iv, ask_iv = ticker.get("bid_iv"), ticker.get("ask_iv")
             if bid_iv is None or ask_iv is None or bid_iv <= 0 or ask_iv <= 0:
                 continue

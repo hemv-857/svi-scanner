@@ -217,3 +217,59 @@ def test_fetch_alerts_order_filters_and_limit(tmp_path):
     limited = fetch_alerts(con, limit=1)
     assert len(limited) == 1
     con.close()
+
+
+# ------------------------------------------------------- rate-limit resilience
+def _throttle_client(monkeypatch, instruments, tickers, throttled_names):
+    """Like _FakeClient, but returns a JSON-RPC rate-limit error for the
+    first request of each instrument in `throttled_names`."""
+    class _ThrottleClient(_FakeClient):
+        def __init__(self):
+            self._throttle = set(throttled_names)
+
+        def get(self, url, params=None):
+            if url.endswith("/get_instruments"):
+                return _FakeResponse({"result": instruments})
+            name = params["instrument_name"]
+            if name in self._throttle:
+                self._throttle.discard(name)
+                return _FakeResponse({"jsonrpc": "2.0",
+                                       "error": {"code": 10028, "message": "too_many_requests"}})
+            return _FakeResponse({"result": tickers[name]})
+
+    monkeypatch.setattr("sviscan.store.httpx.Client", lambda *a, **k: _ThrottleClient())
+    monkeypatch.setattr("sviscan.store.time.sleep", lambda s: None)  # skip backoff
+
+
+def test_fetch_chain_retries_rate_limited_ticker(monkeypatch):
+    expiry = int((time.time() + 30 * 86400) * 1000)
+    name = f"BTC-{expiry}-C-100"
+    instruments = [_instrument(name, expiry, 100)]
+    tickers = {name: _ticker(50.0, 52.0)}
+    _throttle_client(monkeypatch, instruments, tickers, {name})
+
+    quotes = fetch_chain(currency="BTC", n_expiries=1)
+
+    assert len(quotes) == 1, "rate-limited ticker should be retried and succeed"
+    assert quotes[0]["iv_bid"] == pytest.approx(0.50)
+
+
+def test_fetch_chain_skips_instrument_with_api_error(monkeypatch):
+    expiry = int((time.time() + 30 * 86400) * 1000)
+    name = f"BTC-{expiry}-C-100"
+    instruments = [_instrument(name, expiry, 100)]
+    tickers = {name: _ticker(50.0, 52.0)}
+
+    class _ErrClient(_FakeClient):
+        def get(self, url, params=None):
+            if url.endswith("/get_instruments"):
+                return _FakeResponse({"result": instruments})
+            return _FakeResponse({"jsonrpc": "2.0",
+                                   "error": {"code": -32602, "message": "invalid params"}})
+
+    monkeypatch.setattr("sviscan.store.httpx.Client", lambda *a, **k: _ErrClient(instruments, tickers))
+    monkeypatch.setattr("sviscan.store.time.sleep", lambda s: None)
+
+    quotes = fetch_chain(currency="BTC", n_expiries=1)
+
+    assert quotes == [], "instrument whose ticker errored must be skipped, not crash"
