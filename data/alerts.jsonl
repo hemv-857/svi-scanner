@@ -484,3 +484,6 @@
 {"id": 1, "detected_at": 1797867582.9691317, "kind": "butterfly", "T_short": 0.004608, "T_long": null, "k_min": 0.18500000000000005, "k_max": 0.35, "severity": 0.053237023218407786}
 {"id": 2, "detected_at": 1797867582.9700534, "kind": "calendar", "T_short": 0.001868, "T_long": 0.004608, "k_min": -0.35, "k_max": -0.16999999999999998, "severity": 0.0037853367773252313}
 {"id": 3, "detected_at": 1797867582.9708452, "kind": "calendar", "T_short": 0.004608, "T_long": 0.007348, "k_min": 0.15500000000000003, "k_max": 0.35, "severity": 0.007611866797035627}
+{"id": 1, "detected_at": 1797900317.1726112, "kind": "butterfly", "T_short": 0.000831, "T_long": null, "k_min": 0.15000000000000002, "k_max": 0.35, "severity": 28.278641012115326}
+{"id": 2, "detected_at": 1797900317.1734161, "kind": "calendar", "T_short": 0.000831, "T_long": 0.00357, "k_min": 0.07500000000000001, "k_max": 0.35, "severity": 1.138426927840599}
+{"id": 3, "detected_at": 1797900317.1740205, "kind": "calendar", "T_short": 0.00357, "T_long": 0.00631, "k_min": -0.35, "k_max": -0.14499999999999996, "severity": 0.014190295679616395}
